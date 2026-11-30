@@ -110,3 +110,4 @@
 #textLayerManagerView #tlmOrderRow,#textLayerManagerView #tlmFitRow{margin-bottom:6px}
 #textLayerManagerView #tlmRenameRow{margin-top:0}
 #textLayerManagerView textarea.tlm-textarea{font-family:Arial,"Microsoft YaHei",sans-serif;line-height:1.4}
+#textLayerManagerView .tlm-translate{margin-top:10px}

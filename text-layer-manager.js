@@ -170,7 +170,18 @@ module.exports = function initTextLayerManager(root) {
     }
     return true;
   }
+  // Keys that differ between the planned and the written style (shared keys only).
+  function changedStyleKeys(before,after) {
+    if(!before||!after)return ["style"];
+    return VISIBLE_STYLE_KEYS.filter(key=>Object.prototype.hasOwnProperty.call(before,key)&&
+      Object.prototype.hasOwnProperty.call(after,key)&&!almostEqual(before[key],after[key],0.02));
+  }
+  // Only the font changed: Photoshop substitutes a font when the original one has no glyphs
+  // for the new characters (e.g. Japanese into a Latin font). Size, colour etc. must match.
+  const FONT_KEYS=["fontPostScriptName","fontName","fontStyleName"];
+  const KEY_LABEL={fontPostScriptName:"字体",fontName:"字体",fontStyleName:"字体",size:"字号",impliedFontSize:"字号",color:"颜色",tracking:"字距",leading:"行距",autoLeading:"行距",horizontalScale:"水平缩放",verticalScale:"垂直缩放",baselineShift:"基线偏移"};
   function verifyDescriptor(job,actual) {
+    const notes=[];
     if(actual.text.textKey !== job.newText)
       throw Error(job.name+"：文字内容未写入成功");
     const beforeStyles=job.before.textStyleRange || [];
@@ -188,8 +199,16 @@ module.exports = function initTextLayerManager(root) {
       if(newLength && p>=newLength)continue;
       const expected=styleAt(job.after.textStyleRange,p,"textStyle");
       const observed=styleAt(afterStyles,p,"textStyle");
-      if(!equivalentVisibleStyle(expected,observed))
-        throw Error(job.name+"：替换后字体、大小或颜色发生变化");
+      if(!equivalentVisibleStyle(expected,observed)){
+        const keys=changedStyleKeys(expected,observed);
+        if(keys.length&&keys.every(k=>FONT_KEYS.includes(k))){
+          const name=observed&&(observed.fontName||observed.fontPostScriptName)||"其他字体";
+          notes.push(job.name+"：原字体没有这些字，Photoshop 自动换成了「"+name+"」");
+          continue;
+        }
+        const labels=[...new Set(keys.map(k=>KEY_LABEL[k]||k))];
+        throw Error(job.name+"：替换后"+(labels.length?labels.join("、"):"文字样式")+"发生变化，已全部还原");
+      }
     }
     const paraKeys=["align","justification","firstLineIndent","startIndent","endIndent",
       "spaceBefore","spaceAfter","hyphenate","direction"];
@@ -211,6 +230,7 @@ module.exports = function initTextLayerManager(root) {
       throw Error(job.name+"：图层效果发生变化");
     if(actual.raw.name!==job.expectedName)
       throw Error(job.name+"：图层名称意外变化");
+    return notes;
   }
   function sourceEdits(old,finds,inserts) {
     if(!finds.some(Boolean))throw Error("请至少填写一组查找内容");
@@ -427,7 +447,7 @@ module.exports = function initTextLayerManager(root) {
           if(prepared.fitMode==="shrink") {
             actual=await fitLongText(job,actual,context,warnings);
           }
-          verifyDescriptor(job,actual);
+          warnings.push(...verifyDescriptor(job,actual));
           warnings.push(...warningsFor(job,actual));
           status("正在修改 "+(i+1)+"/"+jobs.length+"："+job.name);
           if(context.reportProgress)
@@ -638,6 +658,10 @@ module.exports = function initTextLayerManager(root) {
     $("tlmPaneLines").style.display=m==="lines"?"block":"none";
     $("tlmPaneSeq").style.display=m==="seq"?"block":"none";
     $("tlmPaneFind").style.display=m==="find"?"block":"none";
+    $("tlmTranslateBox").style.display=m==="same"||m==="lines"?"block":"none";
+    $("tlmTranslateNote").textContent=m==="same"
+      ?"把上面输入框里的整段文字机器翻译（谷歌免费机翻，需联网）。确认后再点「应用修改」。"
+      :"把上面输入框里的每一行分别机器翻译（谷歌免费机翻，需联网）。确认后再点「应用修改」。";
     $("tlmOrderRow").style.display=m==="lines"||m==="seq"?"flex":"none";
     $("tlmFitRow").style.display=m==="find"?"none":"flex";
     $("tlmRenameRow").setAttribute("aria-checked",state.rename?"true":"false");
@@ -647,7 +671,7 @@ module.exports = function initTextLayerManager(root) {
     if(busy)return;
     setBusy(true);
     try {await task();}
-    catch(error){console.error("[Text Layer Manager]",error);status(String(error&&error.message||error),"error");}
+    catch(error){console.error("[Text Layer Manager]",error);status(String(error&&error.message||error).replace(/^(Error:\s*)+/,""),"error");}
     finally {setBusy(false);}
   }
   function onActivate(e,handler){
@@ -705,6 +729,14 @@ module.exports = function initTextLayerManager(root) {
   }
   onActivate($("tlmTranslate"),()=>guarded(async()=>{
     const lang=LANGS[langIndex]||"en";
+    if(state.mode==="same"){
+      const box=$("tlmReplacement"),text=String(box.value||"");
+      if(!text.trim())throw Error("输入框是空的：先输入要翻译的文字");
+      status("正在翻译…");
+      box.value=(await translateLine(text,lang)).replace(/\r\n|\r/g,"\n");
+      renderList();status("已翻译（机器翻译，请检查后再「应用修改」）。","ok");
+      return;
+    }
     const lines=String($("tlmLines").value||"").split(/\r\n|\n|\r/);
     const todo=lines.filter(x=>x.trim()).length;
     if(!todo)throw Error("输入框是空的：先点「读取当前文字」或自己输入");
