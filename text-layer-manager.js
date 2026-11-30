@@ -4,39 +4,18 @@ module.exports = function initTextLayerManager(root) {
   const ps = require("photoshop");
   const {app, action, core, constants} = ps;
   const $ = id => root.querySelector("#" + id);
-  let scopeValue = "selection";
-  let fitMode = "keep";
-  let wrapMode = "manual";
-  const scopeDropdown = $("tlmScopeDropdown");
-  const fitDropdown = $("tlmFitMode");
-  const wrapDropdown = $("tlmWrapMode");
-  scopeDropdown.addEventListener("change", function () {
-    const values=["selection","all","visible"];
-    const index=Number(scopeDropdown.selectedIndex);
-    scopeValue=values[index] || "selection";
-  });
-  fitDropdown.addEventListener("change", function () {
-    fitMode=Number(fitDropdown.selectedIndex)===1 ? "shrink" : "keep";
-  });
+  // v2: div segmented controls instead of sp-dropdown; modes same / lines / seq / find.
+  const state={scope:"selection",mode:"same",wrap:"manual",fit:"keep",order:"layers",rename:false};
+  const PREFS_KEY="textLayerManager.v2.prefs";
+  const PREF_INPUTS=["tlmTemplate","tlmStart","tlmStep","tlmPad","tlmLang"];
+  function loadPrefs(){try{const v=JSON.parse(localStorage.getItem(PREFS_KEY)||"{}");Object.keys(state).forEach(k=>{if(v[k]!==undefined&&typeof v[k]===typeof state[k])state[k]=v[k];});
+    PREF_INPUTS.forEach(id=>{if(typeof v[id]==="string")$(id).value=v[id];});}catch(_){}}
+  function savePrefs(){try{const v=Object.assign({},state);PREF_INPUTS.forEach(id=>v[id]=$(id).value);localStorage.setItem(PREFS_KEY,JSON.stringify(v));}catch(_){}}
   function normalizedText() {
     // Photoshop textKey uses CR for hard line breaks.
     const value=String($("tlmReplacement").value || "").replace(/\r\n|\n|\r/g,"\r");
-    return wrapMode==="single" ? value.replace(/\r/g," ") : value;
+    return state.wrap==="single" ? value.replace(/\r/g," ") : value;
   }
-  function updateLivePreview() {
-    const value=normalizedText();
-    const lines=value.split("\r");
-    const preview=$("tlmLivePreview");
-    preview.textContent=value ? lines.join("\n") : "输入文字后显示预览";
-    preview.classList.toggle("tlm-empty-preview",!value);
-    $("tlmLineCount").textContent=(value ? lines.length : 0)+" 行";
-  }
-  wrapDropdown.addEventListener("change",function(){
-    wrapMode=Number(wrapDropdown.selectedIndex)===1?"single":"manual";
-    updateLivePreview();
-  });
-  $("tlmReplacement").addEventListener("input",updateLivePreview);
-  updateLivePreview();
   let busy = false;
   const clone = x => JSON.parse(JSON.stringify(x));
 
@@ -227,19 +206,11 @@ module.exports = function initTextLayerManager(root) {
       throw Error(job.name+"：文字框形状或变换发生变化");
     if(!almostEqual(job.raw.layerEffects,actual.raw.layerEffects,0.02))
       throw Error(job.name+"：图层效果发生变化");
-    if(actual.raw.name!==job.raw.name)
+    if(actual.raw.name!==job.expectedName)
       throw Error(job.name+"：图层名称意外变化");
   }
-  let previewPlan=null;
-  function invalidatePreview() {
-    previewPlan=null;
-    $("tlmPreview").textContent="尚未检查";
-    $("tlmRunFind").disabled=true;
-  }
-  function sourceEdits(old,find,replacement) {
-    const finds=String(find).split(","), inserts=String(replacement).split(",");
-    if(!finds.some(Boolean))throw Error("查找内容不能为空");
-    if(finds.length!==inserts.length)throw Error("查找与替换组数不一致");
+  function sourceEdits(old,finds,inserts) {
+    if(!finds.some(Boolean))throw Error("请至少填写一组查找内容");
     // Preserve the source implementation's sequential comma-pair behavior.
     const units=old.split("").map((ch,origin)=>({ch,origin}));
     for(let i=0;i<finds.length;i++) {
@@ -266,26 +237,36 @@ module.exports = function initTextLayerManager(root) {
     if(insert||cursor<old.length)edits.push({start:cursor,end:old.length,insert});
     return edits;
   }
-  async function prepareJobs(mode,find,replacement) {
-    const d=doc(), layers=selectedTexts();
-    if(!layers.length)throw Error("请先选中文字图层");
-    if(mode==="all"&&!replacement.length)throw Error("请输入新的文字内容");
-    if(mode==="find")sourceEdits("",find,replacement);
+  // Builds jobs for the current targets. newTextFor(text,index) returns the new full
+  // text (full replacement modes) or null to leave the layer unchanged.
+  async function prepareJobs() {
+    const d=doc(), targets=collectTargets();
+    if(!targets.length)throw Error("此范围内没有文字图层");
+    const mode=state.mode, full=mode!=="find";
+    const plan=planInputs();
     const jobs=[];
-    for(const layer of layers) {
+    for(let i=0;i<targets.length;i++) {
+      const layer=targets[i];
       checkEditable(layer);
       const {raw,text}=await readDescriptor(layer.id);
-      const edits=mode==="all"
-        ?[{start:0,end:text.textKey.length,insert:replacement}]
-        :sourceEdits(text.textKey,find,replacement);
+      let edits;
+      if(full){
+        const value=plan.textFor(i);
+        if(value===null)continue;
+        edits=[{start:0,end:text.textKey.length,insert:value}];
+      }else edits=sourceEdits(text.textKey,plan.finds,plan.inserts);
       const change=planText(text,edits);
       if(change) {
-        const originalWidth=(mode==="all"&&fitMode==="shrink")
-          ?await measuredWidth(layer.id,raw):NaN;
-        jobs.push({id:layer.id,name:layer.name,raw,originalWidth,...change});
+        const originalWidth=(full&&state.fit==="shrink")?await measuredWidth(layer.id,raw):NaN;
+        const expectedName=state.rename?layerNameFor(change.newText):raw.name;
+        jobs.push({id:layer.id,name:layer.name,raw,originalWidth,expectedName,...change});
       }
     }
-    return {mode,fitMode:mode==="all"?fitMode:"keep",docId:d.id,selectionIds:layers.map(x=>x.id),jobs,find,replacement,skipped:layers.length-jobs.length};
+    return {mode,fitMode:full?state.fit:"keep",docId:d.id,targetIds:targets.map(x=>x.id),jobs,skipped:targets.length-jobs.length};
+  }
+  function layerNameFor(text){
+    const name=String(text).replace(/[\r\n]+/g," ").trim().slice(0,80);
+    return name||"文字";
   }
   function widthFromBounds(b) {
     if(!b)return NaN;
@@ -372,9 +353,9 @@ module.exports = function initTextLayerManager(root) {
   }
   async function restoreLayerName(job) {
     const written=await readDescriptor(job.id);
-    if(written.raw.name!==job.raw.name) {
+    if(written.raw.name!==job.expectedName) {
       await batch({_obj:"set",_target:[{_ref:"layer",_id:job.id}],
-        to:{_obj:"layer",name:job.raw.name}});
+        to:{_obj:"layer",name:job.expectedName}});
     }
   }
   async function fitLongText(job,initial,context,warnings) {
@@ -415,8 +396,8 @@ module.exports = function initTextLayerManager(root) {
   }
   async function runJobs(prepared) {
     if(doc().id!==prepared.docId ||
-      !sameIds(prepared.selectionIds,selectedTexts().map(l=>l.id)))
-      throw Error("文档或选中图层发生变化，请重新检查");
+      !sameIds(prepared.targetIds,collectTargets().map(l=>l.id)))
+      throw Error("文档或目标图层发生变化，请重新操作");
     if(!prepared.jobs.length)return {count:0,warnings:[]};
     const jobs=prepared.jobs;
     const warnings=[];
@@ -440,11 +421,12 @@ module.exports = function initTextLayerManager(root) {
           await applyTextDescriptor(job.id,job.after);
           await restoreLayerName(job);
           let actual=await readDescriptor(job.id);
-          if(prepared.mode==="all" && prepared.fitMode==="shrink") {
+          if(prepared.fitMode==="shrink") {
             actual=await fitLongText(job,actual,context,warnings);
           }
           verifyDescriptor(job,actual);
           warnings.push(...warningsFor(job,actual));
+          status("正在修改 "+(i+1)+"/"+jobs.length+"："+job.name);
           if(context.reportProgress)
             context.reportProgress({value:(i+1)/jobs.length,commandName:"批量文字管理"});
         }
@@ -518,77 +500,249 @@ module.exports = function initTextLayerManager(root) {
       after[name]=mapRanges(old,edits,after[name],kind,newText.length);
     return {before:descriptor,after,old,newText};
   }
+  /* ---------- v2 targets, preview and controls ---------- */
+  function comparePath(a,b){for(let i=0;i<Math.min(a.length,b.length);i++)if(a[i]!==b[i])return a[i]-b[i];return a.length-b.length;}
+  function layerPath(layer){
+    const d=doc(),path=[];let cur=layer;
+    while(cur&&cur.id!==d.id){
+      const parent=cur.parent,sib=Array.from(parent&&parent.id!==d.id?parent.layers:d.layers);
+      path.unshift(sib.findIndex(x=>x.id===cur.id));
+      if(!parent||parent.id===d.id)break;cur=parent;
+    }
+    return path;
+  }
+  function layerBox(layer){
+    try{const b=layer.boundsNoEffects||layer.bounds;const l=px(b.left),t=px(b.top),r=px(b.right),bt=px(b.bottom);
+      if([l,t,r,bt].every(Number.isFinite))return {l,t,w:r-l,h:bt-t};}catch(_){}
+    return {l:0,t:0,w:0,h:0};
+  }
+  // Text layers in the chosen scope, in fill order (layer panel top→bottom, or canvas
+  // position: rows top→bottom, each row left→right).
+  function collectTargets(){
+    const list=unique(layersInScope(state.scope).filter(textLayer));
+    if(state.order==="canvas"){
+      const items=list.map(l=>({l,b:layerBox(l)}));
+      const avgH=items.reduce((a,x)=>a+x.b.h,0)/Math.max(1,items.length)||1;
+      items.sort((a,b)=>(a.b.t+a.b.h/2)-(b.b.t+b.b.h/2));
+      const rows=[];
+      for(const it of items){
+        const cy=it.b.t+it.b.h/2,row=rows[rows.length-1];
+        if(row&&cy-row.cy<=avgH*0.5)row.items.push(it);else rows.push({cy,items:[it]});
+      }
+      return rows.flatMap(r=>r.items.sort((a,b)=>a.b.l-b.b.l)).map(x=>x.l);
+    }
+    return list.map(l=>({l,p:layerPath(l)})).sort((a,b)=>comparePath(a.p,b.p)).map(x=>x.l);
+  }
+  function int(id,fallback){const v=parseInt(String($(id).value).trim(),10);return Number.isFinite(v)?v:fallback;}
+  // Mode inputs → how to get each layer's new text.
+  function planInputs(){
+    if(state.mode==="same"){
+      const value=normalizedText();
+      if(!value.length)throw Error("请输入新的文字内容");
+      return {textFor:()=>value};
+    }
+    if(state.mode==="lines"){
+      const lines=String($("tlmLines").value||"").split(/\r\n|\n|\r/);
+      if(!lines.some(x=>x.trim()))throw Error("请在输入框里每行写一段文字");
+      return {textFor:i=>i<lines.length&&lines[i].trim()?lines[i].replace(/\\n/g,"\r"):null,lines};
+    }
+    if(state.mode==="seq"){
+      const tpl=String($("tlmTemplate").value||"");
+      if(tpl.indexOf("{n}")<0)throw Error("模板里需要包含 {n}");
+      const start=int("tlmStart",1),step=int("tlmStep",1),pad=Math.max(0,Math.min(10,int("tlmPad",0)));
+      return {textFor:i=>{const n=start+i*step;const t=(n<0?"-":"")+String(Math.abs(n)).padStart(pad,"0");return tpl.split("{n}").join(t).replace(/\\n/g,"\r");}};
+    }
+    const pairs=findPairs();
+    return {finds:pairs.map(p=>p[0]),inserts:pairs.map(p=>p[1])};
+  }
+  function findPairs(){
+    return Array.from(root.querySelectorAll("#tlmFindRows .tlm-find-row")).map(r=>[r.querySelector(".tlm-find").value,r.querySelector(".tlm-replace").value]).filter(p=>p[0].length);
+  }
+  let targets=[],texts=new Map(),refreshing=false,refreshAgain=false;
+  async function readTexts(list){
+    const out=new Map();
+    if(!list.length)return out;
+    const cmds=list.map(l=>({_obj:"get",_target:[{_property:"textKey"},{_ref:"layer",_id:l.id}]}));
+    try{
+      const res=await action.batchPlay(cmds,{});
+      res.forEach((r,i)=>{const t=r&&r.textKey;if(t&&typeof t.textKey==="string")out.set(list[i].id,t.textKey);});
+    }catch(e){console.warn("[Text Layer Manager] read texts",e);}
+    return out;
+  }
+  async function refresh(){
+    if(refreshing){refreshAgain=true;return;}
+    refreshing=true;
+    try{
+      do{
+        refreshAgain=false;
+        let list=[];
+        try{list=app.activeDocument?collectTargets():[];}catch(_){list=[];}
+        targets=list;texts=await readTexts(list);
+      }while(refreshAgain);
+    }finally{refreshing=false;}
+    renderSource();renderList();
+  }
+  const SCOPE_TEXT={selection:"选中的图层（含组内）",visible:"所有可见图层",all:"整个文档"};
+  function renderSource(){
+    $("tlmSource").textContent=targets.length?targets.length+" 个文字图层":"没有文字图层";
+    $("tlmSourceMeta").textContent=targets.length?"范围："+SCOPE_TEXT[state.scope]:(state.scope==="selection"?"选中文字图层或组，或换一个范围":"这个范围里没有文字图层");
+  }
+  function el(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e;}
+  const show=t=>String(t).replace(/\r/g," ⏎ ");
+  function renderList(){
+    const list=$("tlmList");list.innerHTML="";
+    if(!targets.length){list.appendChild(el("div","tlm-empty","没有文字图层"));$("tlmCount").textContent="";return;}
+    let plan=null,err="";
+    try{plan=planInputs();}catch(e){err=e.message;}
+    let changes=0;
+    const limit=Math.min(targets.length,150);
+    for(let i=0;i<targets.length;i++){
+      const l=targets[i],old=texts.get(l.id);
+      let next=null;
+      if(plan&&old!==undefined){
+        try{
+          if(state.mode==="find")next=applyEdits(old,sourceEdits(old,plan.finds,plan.inserts));
+          else next=plan.textFor(i);
+        }catch(e){err=e.message;}
+      }
+      const changed=next!==null&&old!==undefined&&next!==old;
+      if(changed)changes++;
+      if(i>=limit)continue;
+      const item=el("div","tlm-item"+(i===0?" tlm-item-first":"")+(changed?"":" same"));
+      const line=el("div","tlm-item-line");
+      line.appendChild(el("span","tlm-item-name",(i+1)+". "+l.name));
+      line.appendChild(el("span","tlm-tag"+(changed?" change":""),changed?"会修改":"不变"));
+      item.appendChild(line);
+      item.appendChild(el("div","tlm-old",old===undefined?"（读取不到文字）":show(old)||"（空）"));
+      if(changed)item.appendChild(el("div","tlm-new","→ "+show(next)));
+      list.appendChild(item);
+    }
+    if(targets.length>limit)list.appendChild(el("div","tlm-empty","另外 "+(targets.length-limit)+" 个未列出"));
+    let note="";
+    if(plan&&state.mode==="lines"){
+      const filled=plan.lines.filter(x=>x.trim()).length;
+      if(plan.lines.length>targets.length)note=" · 多出 "+(plan.lines.length-targets.length)+" 行会被忽略";
+      else if(plan.lines.length<targets.length)note=" · 后面 "+(targets.length-plan.lines.length)+" 个图层没有对应的行";
+      if(!filled)note="";
+    }
+    $("tlmCount").textContent=targets.length+" 个 · "+(err?err:changes+" 个会修改"+note);
+  }
+  function active(id,val){root.querySelectorAll("#"+id+" [data-value]").forEach(b=>{const on=b.getAttribute("data-value")===val;b.classList.toggle("active",on);b.setAttribute("aria-checked",on?"true":"false");});}
+  function syncUi(){
+    active("tlmScope",state.scope);active("tlmMode",state.mode);active("tlmWrap",state.wrap);active("tlmFit",state.fit);active("tlmOrder",state.order);
+    const m=state.mode;
+    $("tlmPaneSame").style.display=m==="same"?"block":"none";
+    $("tlmPaneLines").style.display=m==="lines"?"block":"none";
+    $("tlmPaneSeq").style.display=m==="seq"?"block":"none";
+    $("tlmPaneFind").style.display=m==="find"?"block":"none";
+    $("tlmOrderRow").style.display=m==="lines"||m==="seq"?"flex":"none";
+    $("tlmFitRow").style.display=m==="find"?"none":"flex";
+    $("tlmRenameRow").setAttribute("aria-checked",state.rename?"true":"false");
+  }
+  function setBusy(on){busy=on;["tlmApply","tlmSelect","tlmTranslate","tlmLoadText"].forEach(id=>$(id).classList.toggle("tlm-busy",on));}
   async function guarded(task) {
     if(busy)return;
-    busy=true;
+    setBusy(true);
     try {await task();}
     catch(error){console.error("[Text Layer Manager]",error);status(String(error&&error.message||error),"error");}
-    finally {busy=false;}
+    finally {setBusy(false);}
   }
-  $("tlmSelect").addEventListener("click",()=>guarded(async()=>{
-    const scope=scopeValue;
-    const targets=unique(layersInScope(scope).filter(textLayer));
-    status("找到 "+targets.length+" 个文字图层，正在选中…");
-    await selectIds(targets.map(l=>l.id));
-    status("已核对：选中 "+targets.length+" 个文字图层","ok");
-  }));
-  $("tlmRefresh").addEventListener("click",()=>{
-
-    try {
-      const all=Array.from(doc().activeLayers||[]);
-      const texts=all.filter(textLayer);
-      status("当前选中 "+all.length+" 个图层，其中 "+texts.length+" 个文字图层","ok");
-    }catch(e){status(e.message,"error");}
-  });
+  function onActivate(e,handler){
+    e.addEventListener("click",handler);
+    e.addEventListener("keydown",ev=>{if(ev.key==="Enter"||(ev.key===" "&&e.tagName!=="TEXTAREA"&&e.tagName!=="INPUT")){if(ev.key===" ")ev.preventDefault();handler();}});
+  }
   function renderResult(result) {
     const uniqueWarnings=[...new Set(result.warnings)];
     const note=uniqueWarnings.length
       ? "；"+uniqueWarnings.length+" 项提醒："+uniqueWarnings.slice(0,2).join("；")+
         (uniqueWarnings.length>2?"；其余 "+(uniqueWarnings.length-2)+" 项":"")
       : "；文字及样式已校验";
-    status("已处理 "+result.count+" 个文字图层"+note,"ok");
+    status("已修改 "+result.count+" 个文字图层"+note+"。可用 Ctrl+Z 一次撤销。",uniqueWarnings.length?"":"ok");
   }
-  $("tlmApply").addEventListener("click",()=>guarded(async()=>{
-    const value=normalizedText();
-    status("正在检查选中文字图层…");
-    const jobs=await prepareJobs("all","",value);
-    renderResult(await runJobs(jobs));
-  }));
-  $("tlmAdvancedToggle").addEventListener("click",function(){
-    const panel=$("tlmAdvancedPanel");
-    const open=panel.style.display==="none";
-    panel.style.display=open?"block":"none";
-    this.setAttribute("aria-expanded",open?"true":"false");
+  [["tlmScope","scope"],["tlmMode","mode"],["tlmWrap","wrap"],["tlmFit","fit"],["tlmOrder","order"]].forEach(pair=>{
+    root.querySelectorAll("#"+pair[0]+" [data-value]").forEach(b=>onActivate(b,()=>{
+      state[pair[1]]=b.getAttribute("data-value");syncUi();savePrefs();
+      if(pair[0]==="tlmScope"||pair[0]==="tlmOrder")refresh();else renderList();
+    }));
   });
-  $("tlmFind").addEventListener("input",invalidatePreview);
-  $("tlmFindReplacement").addEventListener("input",invalidatePreview);
-  $("tlmCheck").addEventListener("click",()=>guarded(async()=>{
-    invalidatePreview();
-    const find=$("tlmFind").value,replacement=$("tlmFindReplacement").value;
-    const prepared=await prepareJobs("find",find,replacement);
-    previewPlan=prepared;
-    $("tlmPreview").textContent=prepared.jobs.length
-      ?prepared.jobs.slice(0,30).map(j=>j.name+"："+
-        j.old.slice(0,45)+" → "+j.newText.slice(0,45)).join("\n")
-      :"没有匹配的文字";
-    $("tlmRunFind").disabled=!prepared.jobs.length;
-    status("检查完成：将修改 "+prepared.jobs.length+" 个文字图层，跳过 "+
-      prepared.skipped+" 个","ok");
+  onActivate($("tlmRenameRow"),()=>{state.rename=!state.rename;syncUi();savePrefs();});
+  ["tlmReplacement","tlmLines","tlmTemplate","tlmStart","tlmStep","tlmPad"].forEach(id=>{
+    $(id).addEventListener("input",renderList);
+    $(id).addEventListener("change",savePrefs);
+  });
+  $("tlmLang").addEventListener("change",savePrefs);
+  function addFindRow(find,replace){
+    const row=el("div","tlm-row tlm-find-row");
+    const f=document.createElement("input");f.type="text";f.className="tlm-find";f.value=find||"";
+    const r=document.createElement("input");r.type="text";r.className="tlm-replace";r.value=replace||"";
+    const fw=el("div","tlm-field");fw.appendChild(f);
+    const rw=el("div","tlm-field tlm-gap");rw.appendChild(r);
+    const del=el("div","tlm-btn tlm-btn-small tlm-del","×");del.setAttribute("role","button");del.setAttribute("tabindex","0");del.title="删除这一组";
+    row.appendChild(fw);row.appendChild(rw);row.appendChild(del);
+    f.addEventListener("input",renderList);r.addEventListener("input",renderList);
+    onActivate(del,()=>{const rows=$("tlmFindRows");if(rows.children.length>1)row.remove();else{f.value="";r.value="";}renderList();});
+    $("tlmFindRows").appendChild(row);
+  }
+  onActivate($("tlmAddRow"),()=>{addFindRow();});
+  onActivate($("tlmLoadText"),()=>{
+    if(!targets.length){status("没有文字图层可读取","error");return;}
+    $("tlmLines").value=targets.map(l=>String(texts.get(l.id)||"").replace(/\r/g,"\\n")).join("\n");
+    renderList();status("已读取 "+targets.length+" 个图层的文字，可直接修改、复制去翻译，或用下方翻译。","ok");
+  });
+  onActivate($("tlmClearLines"),()=>{$("tlmLines").value="";renderList();});
+  // Free Google machine translation (unofficial endpoint; manifest already allows this
+  // domain). Translates the input box line by line; nothing is written to the PSD here.
+  async function translateLine(text,lang){
+    const url="https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl="+encodeURIComponent(lang)+"&dt=t&q="+encodeURIComponent(text);
+    const res=await fetch(url);
+    if(!res.ok)throw Error("翻译服务返回 "+res.status+(res.status===429?"（请求太频繁，稍后再试）":""));
+    const data=await res.json();
+    if(!Array.isArray(data)||!Array.isArray(data[0]))throw Error("翻译服务返回格式无法识别");
+    return data[0].map(x=>x&&x[0]||"").join("");
+  }
+  onActivate($("tlmTranslate"),()=>guarded(async()=>{
+    const lang=$("tlmLang").value;
+    const lines=String($("tlmLines").value||"").split(/\r\n|\n|\r/);
+    const todo=lines.filter(x=>x.trim()).length;
+    if(!todo)throw Error("输入框是空的：先点「读取当前文字」或自己输入");
+    const out=[];let done=0;
+    for(const line of lines){
+      if(!line.trim()){out.push(line);continue;}
+      status("正在翻译 "+(++done)+"/"+todo+"…");
+      // Keep the \n line-break marker as a real line break for the translator.
+      const translated=await translateLine(line.replace(/\\n/g,"\n"),lang);
+      out.push(translated.replace(/\r\n|\r|\n/g,"\\n").trim());
+      await new Promise(r=>setTimeout(r,120));
+    }
+    $("tlmLines").value=out.join("\n");
+    renderList();
+    status("已翻译 "+todo+" 行（机器翻译，请检查后再「应用修改」）。","ok");
   }));
-  $("tlmRunFind").addEventListener("click",()=>guarded(async()=>{
-    if(!previewPlan)throw Error("请先检查预览");
-    if(previewPlan.find!==$("tlmFind").value ||
-      previewPlan.replacement!==$("tlmFindReplacement").value)
-      throw Error("输入已变化，请重新检查");
-    const prepared=previewPlan;
-    invalidatePreview();
-    renderResult(await runJobs(prepared));
+  onActivate($("tlmSelect"),()=>guarded(async()=>{
+    const ids=targets.map(l=>l.id);
+    await selectIds(ids);
+    status("已在 Photoshop 中选中 "+ids.length+" 个文字图层","ok");
   }));
-  root.__textLayerManagerActivate=()=>{
-
-    try{const selected=Array.from(doc().activeLayers||[]);
-      status("当前选中 "+selected.length+" 个图层，其中 "+selected.filter(textLayer).length+" 个文字图层");
-    }catch(e){status("请先打开 Photoshop 文档");}
-  };
-  root.__textLayerManagerActivate();
+  let ignoreUntil=0;
+  onActivate($("tlmApply"),()=>guarded(async()=>{
+    status("正在检查文字图层…");
+    const prepared=await prepareJobs();
+    if(!prepared.jobs.length){status("没有需要修改的图层（新旧文字相同或被跳过）。");return;}
+    const result=await runJobs(prepared);
+    ignoreUntil=Date.now()+800;
+    await refresh();
+    renderResult(result);
+  }));
+  // Keep the target list current when the selection or document changes.
+  let timer=null;
+  try{
+    action.addNotificationListener(["select","make","delete","open","close"],()=>{
+      if(root.style.display==="none"||busy||Date.now()<ignoreUntil)return;
+      if(timer!==null)clearTimeout(timer);
+      timer=setTimeout(()=>{timer=null;if(!busy&&root.style.display!=="none")refresh();},300);
+    });
+  }catch(e){console.warn("[Text Layer Manager] listener unavailable",e);}
+  root.__textLayerManagerActivate=()=>{if(!busy)refresh();};
+  loadPrefs();addFindRow();syncUi();
+  refresh();
 };

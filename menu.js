@@ -90,6 +90,9 @@
       // Batch resize also uses its own fixed footer.
       if (showVisibleResize) area.classList.add("resize-active");
       else area.classList.remove("resize-active");
+      // Text layer manager also uses its own fixed footer.
+      if (showTextLayerManager) area.classList.add("tlm-active");
+      else area.classList.remove("tlm-active");
       setMenuOpen(false);
 
       if (showNine && !loadedNineSlice) {
@@ -196,6 +199,7 @@
         } catch (error) {
           console.error("[Photoshop Tools] Text Layer Manager failed:", error);
           textManagerView.style.display = "none";
+          area.classList.remove("tlm-active");
           heading.style.display = "block";
           message.style.display = "block";
           heading.textContent = "文字图层管理启动失败";

@@ -386,63 +386,43 @@ html, body {width:100%;height:100%;padding:0;margin:0;background:#2b2b2b;color:#
       </div>
     </div><div class="bf-footer"><div class="bf-row bf-actions"><div id="bfGenerate" class="bf-btn bf-btn-primary" role="button" tabindex="0">生成边界框</div><div id="bfExport" class="bf-btn bf-btn-export bf-gap" role="button" tabindex="0">按边界框切图</div></div><div id="bfStatus" class="bf-status">请选择图层或组。</div></div>
     </div></div>
-    <div id="textLayerManagerView" style="display:none">
-      <div class="tlm-section">
-        <div class="tlm-bar">筛选和操作</div>
-        <div class="tlm-filter">
-          <sp-dropdown id="tlmScopeDropdown" class="tlm-native-dropdown" size="s" aria-label="筛选范围">
-            <sp-menu slot="options">
-              <sp-menu-item value="selection" selected>选中 / 组内</sp-menu-item>
-              <sp-menu-item value="all">整个文档</sp-menu-item>
-              <sp-menu-item value="visible">可见图层</sp-menu-item>
-            </sp-menu>
-          </sp-dropdown>
-          <button id="tlmSelect" type="button" class="tlm-filter-btn" title="选中文字图层">筛选</button>
-        </div>
-        <div class="tlm-meta">
-          <span class="tlm-meta-note">只选中文字图层</span>
-          <button id="tlmRefresh" type="button" class="tlm-refresh">刷新数量</button>
-        </div>
-      </div>
-      <div class="tlm-section tlm-replace-section">
-        <div class="tlm-bar">批量修改文字</div>
-        <label class="tlm-field" for="tlmReplacement">新的文字内容</label>
-        <textarea id="tlmReplacement" class="tlm-input tlm-multiline" rows="3" placeholder="输入新文字，按 Enter 指定换行位置"></textarea>
-        <div class="tlm-wrap-row">
-          <span class="tlm-row-label">换行方式</span>
-          <sp-dropdown id="tlmWrapMode" class="tlm-fit-dropdown" size="s" aria-label="换行方式">
-            <sp-menu slot="options">
-              <sp-menu-item value="manual" selected>手动指定换行</sp-menu-item>
-              <sp-menu-item value="single">不换行</sp-menu-item>
-            </sp-menu>
-          </sp-dropdown>
-        </div>
-        <div class="tlm-preview-label"><span>换行预览</span><span id="tlmLineCount">1 行</span></div>
-        <div id="tlmLivePreview" class="tlm-live-preview tlm-preview-center">输入文字后显示预览</div>
-        <div class="tlm-fit-row"><span>长文字处理</span>
-          <sp-dropdown id="tlmFitMode" class="tlm-fit-dropdown" size="s" aria-label="长文字处理">
-            <sp-menu slot="options">
-              <sp-menu-item value="keep" selected>保持原样</sp-menu-item>
-              <sp-menu-item value="shrink">超宽自动缩小</sp-menu-item>
-            </sp-menu>
-          </sp-dropdown>
-        </div>
-        <button id="tlmApply" type="button" class="tlm-action tlm-primary">应用修改</button>
-      </div>
-      <div class="tlm-advanced">
-        <button id="tlmAdvancedToggle" type="button" class="tlm-advanced-toggle" aria-expanded="false">高级：查找与替换 <span>⌄</span></button>
-        <div id="tlmAdvancedPanel" class="tlm-advanced-panel" style="display:none">
-          <label class="tlm-field" for="tlmFind">查找内容（多组用英文逗号分隔）</label>
-          <input id="tlmFind" class="tlm-input" type="text" placeholder="例如 a,b">
-          <label class="tlm-field" for="tlmFindReplacement">替换为（与查找组数对应）</label>
-          <input id="tlmFindReplacement" class="tlm-input" type="text" placeholder="例如 c,d">
-          <button id="tlmCheck" type="button" class="tlm-minor">检查预览</button>
-          <div id="tlmPreview" class="tlm-preview">尚未检查</div>
-          <button id="tlmRunFind" type="button" class="tlm-minor tlm-find-run" disabled>执行查找替换</button>
-        </div>
-      </div>
-      <div id="tlmStatus" class="tlm-status">请选择图层后进行操作</div>
-    </div>
+    <div id="textLayerManagerView" style="display:none"><div class="tlm-root"><div class="tlm-scroll">
+ <div class="tlm-source"><div class="tlm-source-info"><div id="tlmSource" class="tlm-source-name">没有文字图层</div><div id="tlmSourceMeta" class="tlm-source-meta">选中图层或组，或换一个范围</div></div><div id="tlmSelect" class="tlm-btn tlm-btn-small" role="button" tabindex="0" title="在 Photoshop 里选中这些文字图层">选中它们</div></div>
+ <div class="tlm-row tlm-mt10"><span class="tlm-inline-label">范围</span><div id="tlmScope" class="tlm-segment tlm-grow" role="group" aria-label="范围"><div class="tlm-seg" data-value="selection" role="radio" tabindex="0">选中图层</div><div class="tlm-seg tlm-seg-next" data-value="visible" role="radio" tabindex="0">可见图层</div><div class="tlm-seg tlm-seg-next" data-value="all" role="radio" tabindex="0">整个文档</div></div></div>
+ <div class="tlm-section">
+  <div id="tlmMode" class="tlm-segment" role="group" aria-label="修改方式"><div class="tlm-seg" data-value="same" role="radio" tabindex="0">同一文字</div><div class="tlm-seg tlm-seg-next" data-value="lines" role="radio" tabindex="0">逐行填入</div><div class="tlm-seg tlm-seg-next" data-value="seq" role="radio" tabindex="0">序号</div><div class="tlm-seg tlm-seg-next" data-value="find" role="radio" tabindex="0">查找替换</div></div>
+  <div id="tlmPaneSame" class="tlm-pane">
+   <textarea id="tlmReplacement" class="tlm-textarea" rows="3" placeholder="所有图层都改成这段文字；按 Enter 换行"></textarea>
+   <div class="tlm-row tlm-mt6"><span class="tlm-inline-label">换行</span><div id="tlmWrap" class="tlm-segment tlm-grow" role="group" aria-label="换行"><div class="tlm-seg" data-value="manual" role="radio" tabindex="0">保留换行</div><div class="tlm-seg tlm-seg-next" data-value="single" role="radio" tabindex="0">合成一行</div></div></div>
+  </div>
+  <div id="tlmPaneLines" class="tlm-pane">
+   <textarea id="tlmLines" class="tlm-textarea tlm-textarea-tall" rows="6" placeholder="每行填入一个图层，按下方清单的顺序。&#10;空行 = 该图层不改；一行里写 \n 表示换行。"></textarea>
+   <div class="tlm-row tlm-mt6"><div id="tlmLoadText" class="tlm-btn tlm-btn-small" role="button" tabindex="0">读取当前文字</div><div id="tlmClearLines" class="tlm-btn tlm-btn-small tlm-gap" role="button" tabindex="0">清空</div></div>
+   <div class="tlm-row tlm-mt8"><span class="tlm-inline-label">翻译成</span><select id="tlmLang" class="tlm-select"><option value="en">English 英语</option><option value="zh-CN">简体中文</option><option value="zh-TW">繁體中文</option><option value="ja">日本語 日语</option><option value="ko">한국어 韩语</option><option value="th">ไทย 泰语</option><option value="vi">Tiếng Việt 越南语</option><option value="id">Bahasa Indonesia 印尼语</option><option value="ms">Bahasa Melayu 马来语</option><option value="hi">हिन्दी 印地语</option><option value="es">Español 西班牙语</option><option value="pt">Português 葡萄牙语</option><option value="fr">Français 法语</option><option value="de">Deutsch 德语</option><option value="ru">Русский 俄语</option><option value="ar">العربية 阿拉伯语</option><option value="tr">Türkçe 土耳其语</option></select><div id="tlmTranslate" class="tlm-btn tlm-btn-small tlm-gap" role="button" tabindex="0">翻译</div></div>
+   <div class="tlm-note">翻译使用谷歌免费机翻（需联网），只改上面输入框里的文字，确认后再点「应用修改」。</div>
+  </div>
+  <div id="tlmPaneSeq" class="tlm-pane">
+   <div class="tlm-label">模板（用 {n} 表示序号）</div><input id="tlmTemplate" type="text" value="第{n}关">
+   <div class="tlm-row tlm-mt8 tlm-bottom"><div class="tlm-field"><div class="tlm-label">起始</div><input id="tlmStart" type="text" inputmode="numeric" value="1"></div><div class="tlm-field tlm-gap"><div class="tlm-label">步长</div><input id="tlmStep" type="text" inputmode="numeric" value="1"></div><div class="tlm-field tlm-gap"><div class="tlm-label">补零位数</div><input id="tlmPad" type="text" inputmode="numeric" value="0"></div></div>
+   <div class="tlm-note">补零位数 2：1 → 01。按下方清单的顺序编号。</div>
+  </div>
+  <div id="tlmPaneFind" class="tlm-pane">
+   <div class="tlm-row tlm-find-head"><span class="tlm-field">查找</span><span class="tlm-field tlm-gap">替换为</span><span class="tlm-del-space"></span></div>
+   <div id="tlmFindRows"></div>
+   <div id="tlmAddRow" class="tlm-btn tlm-btn-small tlm-mt6 tlm-add" role="button" tabindex="0">＋ 添加一组</div>
+   <div class="tlm-note">多组按从上到下的顺序依次替换；逗号等符号也能直接查找。</div>
+  </div>
+ </div>
+ <div class="tlm-section">
+  <div id="tlmOrderRow" class="tlm-row"><span class="tlm-inline-label">填入顺序</span><div id="tlmOrder" class="tlm-segment tlm-grow" role="group" aria-label="填入顺序"><div class="tlm-seg" data-value="layers" role="radio" tabindex="0">图层面板顺序</div><div class="tlm-seg tlm-seg-next" data-value="canvas" role="radio" tabindex="0">画布位置</div></div></div>
+  <div id="tlmFitRow" class="tlm-row tlm-mt6"><span class="tlm-inline-label">长文字</span><div id="tlmFit" class="tlm-segment tlm-grow" role="group" aria-label="长文字"><div class="tlm-seg" data-value="keep" role="radio" tabindex="0">保持原样</div><div class="tlm-seg tlm-seg-next" data-value="shrink" role="radio" tabindex="0">超宽自动缩小</div></div></div>
+  <div id="tlmRenameRow" class="tlm-check-row" role="checkbox" tabindex="0" aria-checked="false"><span class="tlm-check-box"></span><span>图层名跟着新文字改</span></div>
+ </div>
+ <div class="tlm-list-head"><span>修改预览</span><span id="tlmCount" class="tlm-muted"></span></div>
+ <div id="tlmList" class="tlm-list"><div class="tlm-empty">没有文字图层</div></div>
+ </div>
+ <div class="tlm-footer"><div id="tlmApply" class="tlm-btn tlm-btn-primary" role="button" tabindex="0">应用修改</div><div id="tlmStatus" class="tlm-status">选中图层后会自动更新。</div></div>
+ </div></div>
     <div id="heading">菜单交互测试</div>
     <div id="message">点击左上角选择工具；选择后，这里会显示选中的工具名称。此版本不包含任何 Photoshop 处理代码。</div>
     <div class="spacer">滚动测试：可向下滑动直到末尾。</div>
