@@ -37,7 +37,7 @@
 | 智能排列 | `smart-arrange.js` | `smart-arrange.css` | `index.html` 的 `#smartArrangeView` |
 | 批量尺寸统一 | `visible-resize.js` | `visible-resize.css`（`menu.js` 为其切换 `#bodyArea.resize-active`） | `index.html` 的 `#visibleResizeView` |
 | 边界框（矩形框工具） | `bounds-frame.js` | `bounds-frame.css`（`menu.js` 为其切换 `#bodyArea.frame-active`） | `index.html` 的 `#boundsFrameView` |
-| 文字图层管理（批量修改文字） | `text-layer-manager.js` | `text-layer-manager.css` | `index.html` 的 `#textLayerManagerView` |
+| 文字图层管理（批量修改文字） | `text-layer-manager.js` | `text-layer-manager.css`（`menu.js` 为其切换 `#bodyArea.tlm-active`） | `index.html` 的 `#textLayerManagerView` |
 
 **重要：** 上表列出的核心功能文件均为**已有功能保护范围**。新增任何工具时，不能为了接入新功能而修改它们。
 
@@ -155,6 +155,7 @@ module.exports = function initExampleTool(root) {
 - **文字批量切图**：保留文字提取、预览和导出流程。每次导出只复制一次 PSD，在同一干净文档、同一未移动的点文字图层上逐个换字读取像素（保证同一基线）；导出前后须做原 PSD 保护检查。字库图集须保持单行、字符间留透明间隔，以便图片数字排版识别。
 - **边界框**：保留可编辑矢量矩形、颜色选择、统一宽高及边界检查；尺寸为偶数整数，坐标为整数，不得擅自改为栅格图层或改变尺寸规范。精确测量须逐对象按原尺寸读取（超过 4096px 才缩小并标注）。切图按同层级「对象名 - 边界框」配对，底框命名规则不可随意更改；切图只在临时副本中进行，不修改原文档，同名文件自动编号不覆盖。
 - **文字图层管理**：保留选中/全部/可见文字图层筛选（包含隐藏父组判断）、统一替换、手动换行和实时预览、可选长文字缩小、高级查找替换、原图层名称与文字样式保护及失败回滚。不得随意重置字体、字号、颜色或段落样式；仅在用户启用相关功能时改变相应属性。
+  - v2（2026-11-30）：控件为 div 与 `data-value`；多行输入框用原生 `<textarea>`（边框加在本身、不加内边距，否则 Photoshop 会在里面再画一个框；`sp-textfield multiline` 在 Photoshop 中只显示一行，不要用）；翻译语言用 `sp-dropdown`。范围由 `collectTargets()` 统一决定（含排序），`runJobs` 执行前核对目标图层未变化。校验时仅字体名变化（Photoshop 因缺字自动换字体）记为提醒，字号、颜色、排版等变化仍抛错并整体回滚。翻译使用 manifest 已允许的 `translate.googleapis.com`（非官方免费接口，可能限流）。
 - 不要以“统一风格”“优化架构”“提升性能”为理由同时改动多个工具，除非用户确实要求跨工具改造。
 
 ## 5. Photoshop UXP 特别注意事项
