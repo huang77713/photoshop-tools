@@ -7,10 +7,13 @@ module.exports = function initTextLayerManager(root) {
   // v2: div segmented controls instead of sp-dropdown; modes same / lines / seq / find.
   const state={scope:"selection",mode:"same",wrap:"manual",fit:"keep",order:"layers",rename:false};
   const PREFS_KEY="textLayerManager.v2.prefs";
-  const PREF_INPUTS=["tlmTemplate","tlmStart","tlmStep","tlmPad","tlmLang"];
+  const PREF_INPUTS=["tlmTemplate","tlmStart","tlmStep","tlmPad"];
+  const LANGS=["en", "zh-CN", "zh-TW", "ja", "ko", "th", "vi", "id", "ms", "hi", "es", "pt", "fr", "de", "ru", "ar", "tr"];
+  let langIndex=0;
   function loadPrefs(){try{const v=JSON.parse(localStorage.getItem(PREFS_KEY)||"{}");Object.keys(state).forEach(k=>{if(v[k]!==undefined&&typeof v[k]===typeof state[k])state[k]=v[k];});
-    PREF_INPUTS.forEach(id=>{if(typeof v[id]==="string")$(id).value=v[id];});}catch(_){}}
-  function savePrefs(){try{const v=Object.assign({},state);PREF_INPUTS.forEach(id=>v[id]=$(id).value);localStorage.setItem(PREFS_KEY,JSON.stringify(v));}catch(_){}}
+    PREF_INPUTS.forEach(id=>{if(typeof v[id]==="string")$(id).value=v[id];});
+    if(Number.isInteger(v.langIndex)&&v.langIndex>=0&&v.langIndex<LANGS.length){langIndex=v.langIndex;try{$("tlmLang").selectedIndex=langIndex;}catch(_){}}}catch(_){}}
+  function savePrefs(){try{const v=Object.assign({},state);PREF_INPUTS.forEach(id=>v[id]=$(id).value);v.langIndex=langIndex;localStorage.setItem(PREFS_KEY,JSON.stringify(v));}catch(_){}}
   function normalizedText() {
     // Photoshop textKey uses CR for hard line breaks.
     const value=String($("tlmReplacement").value || "").replace(/\r\n|\n|\r/g,"\r");
@@ -670,7 +673,7 @@ module.exports = function initTextLayerManager(root) {
     $(id).addEventListener("input",renderList);
     $(id).addEventListener("change",savePrefs);
   });
-  $("tlmLang").addEventListener("change",savePrefs);
+  $("tlmLang").addEventListener("change",()=>{const i=Number($("tlmLang").selectedIndex);if(i>=0&&i<LANGS.length)langIndex=i;savePrefs();});
   function addFindRow(find,replace){
     const row=el("div","tlm-row tlm-find-row");
     const f=document.createElement("input");f.type="text";f.className="tlm-find";f.value=find||"";
@@ -701,7 +704,7 @@ module.exports = function initTextLayerManager(root) {
     return data[0].map(x=>x&&x[0]||"").join("");
   }
   onActivate($("tlmTranslate"),()=>guarded(async()=>{
-    const lang=$("tlmLang").value;
+    const lang=LANGS[langIndex]||"en";
     const lines=String($("tlmLines").value||"").split(/\r\n|\n|\r/);
     const todo=lines.filter(x=>x.trim()).length;
     if(!todo)throw Error("输入框是空的：先点「读取当前文字」或自己输入");
