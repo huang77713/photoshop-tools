@@ -449,9 +449,10 @@ module.exports = function initBoundsFrame(root) {
       if (!frame) { skipped.push(layer.name); continue; }
       const f = rect(frame, false);
       const box = { l: Math.round(f.l), t: Math.round(f.t), r: Math.round(f.r), b: Math.round(f.b) };
-      let outer = null;
+      let outer = null, raw = null;
       try { outer = rect(layer, true); } catch (_) {}
-      pairs.push({ layer, name: layer.name, path: pathOf(doc, layer), box, outer });
+      try { raw = rect(layer, false); } catch (_) { raw = outer; }
+      pairs.push({ layer, name: layer.name, path: pathOf(doc, layer), box, outer, raw });
     }
     return { pairs, skipped };
   }
@@ -487,7 +488,14 @@ module.exports = function initBoundsFrame(root) {
             if (w < 1 || h < 1) { skipped.push(item.name + "（边界框尺寸无效）"); continue; }
             for (const layer of all) layer.visible = original.get(layer.id);
             isolate(copy, item.path); // also turns the object itself on, even if it was hidden
-            if (item.outer && (item.outer.l < box.l || item.outer.t < box.t || item.outer.r > box.r || item.outer.b > box.b)) clipped.push(item.name);
+            // Layer bounds also count near-transparent edge pixels (alpha <= 12) that frames ignore,
+            // so only warn when the actually visible pixels (same rule as frame creation) cross the frame.
+            const outside = b => b.l < box.l || b.t < box.t || b.r > box.r || b.b > box.b;
+            if (item.outer && outside(item.outer)) {
+              let visible = null;
+              try { visible = await alphaBox(copy, item); } catch (_) {}
+              if (!visible || outside(visible)) clipped.push(item.name);
+            }
             // Read the visible composite inside the frame; areas outside the canvas stay transparent.
             const rgba = new Uint8Array(w * h * 4);
             const src = { left: Math.max(0, box.l), top: Math.max(0, box.t), right: Math.min(docW, box.r), bottom: Math.min(docH, box.b) };
