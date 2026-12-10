@@ -225,12 +225,17 @@ module.exports = function initBoundsFrame(root) {
     const rounded = Math.max(2, Math.round(value));
     return rounded % 2 === 0 ? rounded : rounded + 1;
   }
+  // A blank field returns 0: that side follows each object's own size.
   function positiveDimension(id) {
-    const value = Number($(id).value);
+    const raw = String($(id).value).trim();
+    if (raw === "") return 0;
+    const value = Number(raw);
     if (!Number.isFinite(value) || value < 2 || value > 100000) throw Error("统一尺寸需要 2–100000 之间的有效像素数值。");
     return evenDimension(value);
   }
   function options() {
+    if (uiState.sizeMode === "fixed" && !String($("bfWidth").value).trim() && !String($("bfHeight").value).trim())
+      throw Error("统一尺寸请至少填写宽度或高度（留空的一边跟随各自对象）。");
     return {
       rgb: hexRgb(currentColor), opacity: number("bfOpacity", 0, 100, "填充不透明度"),
       stroke: number("bfStroke", 1, 50, "描边粗细"), dash: number("bfDash", 1, 200, "虚线长度"),
@@ -331,8 +336,9 @@ module.exports = function initBoundsFrame(root) {
   function targetFrameBounds(box, opt) {
     const centerX = (box.l + box.r) / 2, centerY = (box.t + box.b) / 2;
     const margin = opt.sizeMode === "fixed" ? 0 : opt.margin;
-    const width = opt.sizeMode === "fixed" ? opt.fixedWidth : evenDimension(box.r - box.l + margin * 2);
-    const height = opt.sizeMode === "fixed" ? opt.fixedHeight : evenDimension(box.b - box.t + margin * 2);
+    // In fixed mode a blank side (0) follows the object's own size, still even.
+    const width = opt.sizeMode === "fixed" && opt.fixedWidth ? opt.fixedWidth : evenDimension(box.r - box.l + margin * 2);
+    const height = opt.sizeMode === "fixed" && opt.fixedHeight ? opt.fixedHeight : evenDimension(box.b - box.t + margin * 2);
     const left = Math.round(centerX - width / 2), top = Math.round(centerY - height / 2);
     return { l: left, t: top, r: left + width, b: top + height };
   }
@@ -624,8 +630,10 @@ module.exports = function initBoundsFrame(root) {
     $("bfFixedDimensions").style.display = fixed ? "flex" : "none";
     $("bfAutoFields").style.display = fixed ? "none" : "flex";
     $("bfMarginNote").textContent = fixed
-      ? "每个框都用这个尺寸，以对象可见范围的中心对齐，不缩放原对象。"
+      ? "每个框都用这个尺寸，以对象可见范围的中心对齐，不缩放原对象。宽或高留空时，那一边跟随各自对象（取偶数）。"
       : "每个框按对象的实际范围生成，尺寸取偶数。";
+    $("bfWidth").setAttribute("placeholder", "留空 = 跟随对象");
+    $("bfHeight").setAttribute("placeholder", "留空 = 跟随对象");
     $("bfDash").disabled = uiState.line === "solid";
     $("bfGroup").setAttribute("aria-checked", String(uiState.group));
     $("bfPrecise").setAttribute("aria-checked", String(uiState.precise));
