@@ -122,8 +122,14 @@ function referenceEntry(){
 }
 function target(){
  if(state.basis==="ref"){const r=referenceEntry();if(!r)throw Error("请先读取对象");return {w:r.visible.w,h:r.visible.h,ref:r};}
- const w=numeric("vrWidth",NaN),h=numeric("vrHeight",NaN);
- if(!(w>=1&&h>=1&&w<=30000&&h<=30000))throw Error("尺寸范围：1 ~ 30000 px");
+ // A blank field means "not given". Stretch keeps the original size on a blank side;
+ // "by width"/"by height" only need their own field.
+ const read1=id=>{const raw=String($(id).value).trim();if(raw==="")return NaN;const v=parseFloat(raw);if(!(v>=1&&v<=30000))throw Error("尺寸范围：1 ~ 30000 px");return v;};
+ const w=read1("vrWidth"),h=read1("vrHeight"),m=state.method,hasW=!isNaN(w),hasH=!isNaN(h);
+ if(m==="width"&&!hasW)throw Error("「按宽度」需要填写宽度");
+ if(m==="height"&&!hasH)throw Error("「按高度」需要填写高度");
+ if((m==="contain"||m==="cover")&&!(hasW&&hasH))throw Error("「"+(m==="contain"?"完整适应":"填满尺寸")+"」需要同时填写宽度和高度");
+ if(m==="stretch"&&!hasW&&!hasH)throw Error("请至少填写宽度或高度（留空的一边保持原尺寸）");
  return {w,h,ref:null};
 }
 // Returns scale factors and which dimension(s) the result is expected to hit exactly.
@@ -139,7 +145,8 @@ function planFor(x,t){
  if(m==="cover")return a>=b?{f:[a,a],ctrl:"w"}:{f:[b,b],ctrl:"h"};
  if(m==="width")return {f:[a,a],ctrl:"w"};
  if(m==="height")return {f:[b,b],ctrl:"h"};
- return {f:[a,b],ctrl:"both"};
+ // Stretch: a blank side (NaN) stays at 100%, so only the filled side changes.
+ return {f:[isNaN(t.w)?1:a,isNaN(t.h)?1:b],ctrl:"both"};
 }
 function buildPlan(){
  const t=state.basis==="percent"?null:target();
@@ -154,7 +161,7 @@ function syncActive(){
  active("vrBasis",state.basis);active("vrRef",state.ref);active("vrModes",state.method);active("vrModes2",state.method);
  active("vrAnchor",state.anchor);active("vrInterp",state.interp);active("vrResetScope",state.resetScope);
 }
-const MODE_DESC={contain:"等比例缩放，整个对象放进目标框里；宽或高其中一边等于目标值。",cover:"等比例缩放，宽和高都不小于目标值；另一边可能超出。",width:"按目标宽度等比例缩放，高度自动变化。",height:"按目标高度等比例缩放，宽度自动变化。",stretch:"宽、高分别缩放到目标值，对象可能变形。"};
+const MODE_DESC={contain:"等比例缩放，整个对象放进目标框里；宽或高其中一边等于目标值。",cover:"等比例缩放，宽和高都不小于目标值；另一边可能超出。",width:"按目标宽度等比例缩放，高度自动变化。",height:"按目标高度等比例缩放，宽度自动变化。",stretch:"宽、高分别缩放到目标值，对象可能变形。留空的一边保持每个对象的原尺寸，例如只填高度＝只统一高度、宽度不变。"};
 const ANCHOR_DESC={"0,0":"左上角","0.5,0":"顶部中点","1,0":"右上角","0,0.5":"左侧中点","0.5,0.5":"中心","1,0.5":"右侧中点","0,1":"左下角","0.5,1":"底部中点","1,1":"右下角"};
 function update(){
  $("vrSizeFields").style.display=state.basis==="size"?"flex":"none";
@@ -162,6 +169,7 @@ function update(){
  $("vrPercentFields").style.display=state.basis==="percent"?"flex":"none";
  $("vrModeSection").style.display=state.basis==="percent"?"none":"block";
  $("vrModeDesc").textContent=MODE_DESC[state.method]||"";
+ const ph=state.method==="stretch"?"留空 = 保持原尺寸":"";$("vrWidth").setAttribute("placeholder",ph);$("vrHeight").setAttribute("placeholder",ph);
  $("vrAnchorNote").textContent="缩放后，每个对象可见内容的"+ANCHOR_DESC[state.anchor]+"留在原位置。"+(state.interp==="nearest"?" 邻近：边缘不平滑，适合像素风素材。":"");
  const r=state.basis==="ref"?referenceEntry():null;
  $("vrRefNote").textContent=r?"参考：「"+r.name+"」 "+size(r.visible)+" px":"读取后显示参考对象的尺寸。";
